@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Real-Time Multi-Feed Dashboard
+
+A high-performance, resilient real-time activity feed dashboard built with Next.js and TypeScript.
+Features a custom WebSocket implementation, robust state management, and premium UI.
+
+## Features
+- **Real-Time Data**: Consumes events from a custom WebSocket server.
+- **Resilience**: Handles connection drops with exponential backoff.
+- **Performance**: Efficient list rendering with strict deduplication and memory guardrails.
+- **UX**: Instant search, filtering, and explicit connection states.
 
 ## Getting Started
 
-First, run the development server:
+### Prerequisites
+- Node.js 18+
+- npm
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+### Installation
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1.  **Install dependencies**:
+    ```bash
+    npm install
+    ```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+2.  **Start the Mock Server** (Port 8080):
+    ```bash
+    npm run mock-server
+    ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3.  **Start the Frontend** (Port 3000):
+    ```bash
+    npm run dev
+    ```
 
-## Learn More
+4.  **Open**: [http://localhost:3000/feed](http://localhost:3000/feed)
 
-To learn more about Next.js, take a look at the following resources:
+## Engineering Decisions
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Client-Side Filtering vs Server Filtering
+I chose **client-side filtering** because the dataset is capped at 2,000 items (memory safe). This allows for:
+-   **Instant UI feedback** (0ms latency on tab switch).
+-   **Reduced server load** (single stream for all clients).
+-   **Resilience** (filtering works even if the connection drops).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### Deduplication Strategy
+The backend simulation (marketing/news feeds) often sends "at-least-once" delivery. The frontend uses a **`Set`-like lookup O(N)** (implemented via `Array.some` for simplicity on small lists, but effectively acting as a Set) to strictly deduplicate events based on `id`. This prevents ghost duplicates from cluttering the UI during reconnection bursts.
 
-## Deploy on Vercel
+### Reconnect Strategy
+Connections are erratic. I implemented a custom hook with **exponential backoff**:
+-   Immediate retry on first failure.
+-   Delay increases (1s, 2s, 4s...) up to 30s.
+-   Prevents "thundering herd" if the backend crashes.
+-   UI shows a distinct 'Reconnecting...' state to reassure the user.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Event Ordering & Guardrails
+-   **Strict Ordering**: Events are sorted by `ts` (descending) on insertion. This handles network jitter where Event B (sent later) arrives before Event A.
+-   **Memory Guardrail**: The feed is hard-capped at **2,000 items**. Oldest events are trimmed. This prevents the browser DOM from bloating over long sessions (infinite scroll protection).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Why No Redux/Zustand?
+For this specific scope, React's `useReducer` + `Context` (if needed) is sufficient. The state logic (dedupe, sort, filter) is encased in `FeedReducer`, making it testable and isolated without the boilerplate of a global store.
